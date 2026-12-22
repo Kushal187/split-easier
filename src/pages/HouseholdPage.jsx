@@ -87,6 +87,59 @@ function readFileAsDataUrl(file) {
   });
 }
 
+// Vercel rejects function request bodies over 4.5 MB, so keep the base64 payload well under that.
+const RECEIPT_MAX_DIMENSION = 2000;
+const RECEIPT_MAX_DATA_URL_LENGTH = 3_500_000;
+
+function loadImageElement(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Failed to decode receipt image.'));
+    };
+    img.src = url;
+  });
+}
+
+/** Downscale and re-encode as JPEG so the upload fits Vercel's request size limit. */
+async function prepareReceiptImageDataUrl(file) {
+  let img;
+  try {
+    img = await loadImageElement(file);
+  } catch {
+    // Browser can't decode this format (e.g. HEIC outside Safari); send the original.
+    return readFileAsDataUrl(file);
+  }
+
+  const width = img.naturalWidth || img.width;
+  const height = img.naturalHeight || img.height;
+  let scale = Math.min(1, RECEIPT_MAX_DIMENSION / Math.max(width, height));
+  let quality = 0.85;
+  let dataUrl = '';
+
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    dataUrl = canvas.toDataURL('image/jpeg', quality);
+    if (dataUrl.length <= RECEIPT_MAX_DATA_URL_LENGTH) break;
+    if (quality > 0.6) quality -= 0.1;
+    else scale *= 0.8;
+  }
+
+  return dataUrl;
+}
+
 /*
 Legacy browser OCR path kept for reference.
 
@@ -836,17 +889,19 @@ function NewBillForm({ householdId, members, onSaved, onCancel, initialBill = nu
       // });
 
       setOcrMessage('Preparing receipt image...');
-      const imageDataUrl = await readFileAsDataUrl(file);
+      const imageDataUrl = await prepareReceiptImageDataUrl(file);
+      const uploadMimeType = imageDataUrl.match(/^data:([^;]+);base64,/i)?.[1] || file.type || '';
       logReceiptOcr('upload:image-ready', {
         fileName: file.name || '',
-        mimeType: file.type || '',
+        mimeType: uploadMimeType,
+        originalBytes: file.size,
         dataUrlLength: imageDataUrl.length
       });
 
       setOcrMessage('Sending receipt to AI...');
       const extracted = await api.post(`/households/${householdId}/bills/ocr`, {
         imageDataUrl,
-        mimeType: file.type || '',
+        mimeType: uploadMimeType,
         fileName: file.name
       });
       logReceiptOcr('ai:response', {
