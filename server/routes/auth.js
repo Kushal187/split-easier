@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
+import { issueToken } from '../lib/authToken.js';
 
 const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET;
-const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
 
 const SPLITWISE_BASE_URL = process.env.SPLITWISE_BASE_URL || 'https://secure.splitwise.com';
 const SPLITWISE_API_BASE = process.env.SPLITWISE_API_BASE || 'https://secure.splitwise.com/api/v3.0';
@@ -13,10 +13,6 @@ const SPLITWISE_CLIENT_SECRET = process.env.SPLITWISE_CLIENT_SECRET;
 const SPLITWISE_REDIRECT_URI = process.env.SPLITWISE_REDIRECT_URI || 'http://localhost:5173/api/auth/splitwise/callback';
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5173';
 const SPLITWISE_STATE_SECRET = process.env.SPLITWISE_STATE_SECRET || JWT_SECRET;
-
-function issueToken(userId) {
-  return jwt.sign({ userId }, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
-}
 
 function getSplitwiseName(splitwiseUser) {
   const first = splitwiseUser?.first_name?.trim();

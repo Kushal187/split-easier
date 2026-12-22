@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { api, setAuthToken, getAuthToken } from '../api/client.js';
+import { api, setAuthToken, getAuthToken, setAuthHandlers } from '../api/client.js';
 
 const AuthContext = createContext(null);
 
@@ -47,6 +47,18 @@ export function AuthProvider({ children }) {
       localStorage.removeItem(STORAGE_USER);
     } catch (_) {}
   }, []);
+
+  useEffect(() => {
+    setAuthHandlers({
+      tokenRefreshed: (token) => {
+        try {
+          localStorage.setItem(STORAGE_TOKEN, token);
+        } catch (_) {}
+      },
+      unauthorized: logout
+    });
+    return () => setAuthHandlers();
+  }, [logout]);
 
   useEffect(() => {
     // If Splitwise returns code/state to a frontend route, forward to backend callback.

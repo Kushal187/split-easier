@@ -126,12 +126,24 @@ export async function withSplitwiseAccessToken(appUserId, fn) {
     throw err;
   }
 
+  // A Splitwise 401 must not reach the client as a 401, or the app would treat it as its own session expiring.
   try {
     return await fn(userDoc.splitwise.accessToken);
   } catch (err) {
     if (err.status !== 401) throw err;
     const refreshed = await refreshSplitwiseToken(userDoc);
-    if (!refreshed) throw err;
-    return fn(refreshed);
+    if (!refreshed) throw splitwiseReconnectError();
+    try {
+      return await fn(refreshed);
+    } catch (retryErr) {
+      if (retryErr.status === 401) throw splitwiseReconnectError();
+      throw retryErr;
+    }
   }
+}
+
+function splitwiseReconnectError() {
+  const err = new Error('Your Splitwise connection expired. Sign out and sign in with Splitwise again.');
+  err.status = 400;
+  return err;
 }
